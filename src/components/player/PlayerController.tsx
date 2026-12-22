@@ -17,6 +17,8 @@ import { getAllPushables, isPushableBodyHandle } from './pushableRegistry';
 import { playerRuntimeState, resetPlayerRuntimeState } from './playerState';
 import { useSurvivalStore } from '../../store/survivalStore';
 import { soundEngine } from '../game/soundEngine';
+import { spawnImpactBurst } from '../game/ImpactParticles';
+import { cameraFeedback, tickCameraFeedback, triggerRecoil, triggerShake } from './cameraFeedback';
 
 /**
  * Kinematic first-person character controller backed by Rapier's CharacterController.
@@ -123,6 +125,10 @@ export function PlayerController() {
 
     // Clamp delta to prevent large jumps on tab switch / stutter
     const dt = Math.min(rawDelta, 0.05);
+    tickCameraFeedback(dt);
+    // Micro hit-stop pause on punchy impacts (e.g. brother bonk!)
+    if (cameraFeedback.hitStopTimer > 0) return;
+
     const isPlaying = useGameStore.getState().gamePhase === 'playing';
     const isInspecting = useInteractionStore.getState().isInspecting;
 
@@ -199,8 +205,20 @@ export function PlayerController() {
 
     body.setNextKinematicTranslation({ x: nextX, y: nextY, z: nextZ });
 
-    // Synchronize camera strictly with the capsule position
-    camera.position.set(nextX, nextY + PLAYER_CONFIG.eyeOffsetY, nextZ);
+    // Synchronize camera strictly with the capsule position + micro impact shake offset
+    camera.position.set(
+      nextX + cameraFeedback.offsetX,
+      nextY + PLAYER_CONFIG.eyeOffsetY + cameraFeedback.offsetY,
+      nextZ,
+    );
+    if (isPlaying && (Math.abs(cameraFeedback.rotPitch) > 0.0005 || Math.abs(cameraFeedback.rotRoll) > 0.0005)) {
+      camera.rotation.set(
+        playerRuntimeState.pitch + cameraFeedback.rotPitch,
+        playerRuntimeState.yaw,
+        cameraFeedback.rotRoll,
+        'YXZ',
+      );
+    }
 
     // Update shared high-frequency runtime telemetry for future systems
     const actualSpeed = Math.hypot(velXRef.current, velZRef.current);
@@ -243,6 +261,17 @@ export function PlayerController() {
             true,
           );
           soundEngine.playBump(p.soundKind, Math.min(0.85, actualSpeed / 4.5));
+          const bumpScale = Math.min(1.0, actualSpeed / 4.5);
+          triggerShake(0.032 + bumpScale * 0.025, 0.16);
+          triggerRecoil(-0.022 * bumpScale, (Math.random() > 0.5 ? 1 : -1) * 0.022 * bumpScale);
+          spawnImpactBurst(
+            (nextX + t.x) * 0.5,
+            Math.max(0.25, t.y + 0.35),
+            (nextZ + t.z) * 0.5,
+            p.soundKind === 'ceramic' ? '#D68A66' : '#E8DAC2',
+            6,
+            1.6,
+          );
           const surv = useSurvivalStore.getState();
           surv.recordBump();
           if (isSprinting && surv.outcome === 'active') {

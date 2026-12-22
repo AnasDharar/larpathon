@@ -12,6 +12,8 @@ import { SurvivalHud } from './components/ui/SurvivalHud';
 import { GameOverOverlay } from './components/ui/GameOverOverlay';
 import { DateHud } from './components/date/DateHud';
 import { CutsceneOverlay } from './components/ui/CutsceneOverlay';
+import { LoadingScreen } from './components/ui/LoadingScreen';
+import { BadgeToast } from './components/ui/BadgeToast';
 import { useGameStore } from './store/gameStore';
 import { useInteractionStore } from './store/interactionStore';
 import { useSurvivalStore } from './store/survivalStore';
@@ -84,6 +86,8 @@ export default function App() {
       <StartScreen />
       <PauseOverlay />
       <ControlsHint />
+      <BadgeToast />
+      <LoadingScreen />
     </main>
   );
 }

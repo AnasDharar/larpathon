@@ -7,6 +7,8 @@ import { LivingKitchen } from '../environment/LivingKitchen';
 import { OutsideYard } from '../environment/OutsideYard';
 import { BedroomItems } from '../environment/Interactables/BedroomItems';
 import { BrotherNPC } from '../npc/BrotherNPC';
+import { MotherNPC } from '../npc/MotherNPC';
+import { ImpactParticles } from './ImpactParticles';
 import { CameraController } from '../player/CameraController';
 import { InteractionSystem } from '../player/InteractionSystem';
 import { PlayerController } from '../player/PlayerController';
@@ -123,9 +125,13 @@ export function GameScene() {
         {currentLevel >= 2 && <OutsideYard />}
         <BedroomItems />
         <BrotherNPC />
+        <MotherNPC />
         <PlayerController />
         <InteractionSystem />
       </Physics>
+
+      {/* Pooled low-poly dust & comic impact star bursts */}
+      <ImpactParticles />
 
       {/* Stylized first-person right hand + interactive smartphone (`P`) */}
       <FirstPersonHand />

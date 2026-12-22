@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useInteractionStore } from '../../store/interactionStore';
 import { useSurvivalStore } from '../../store/survivalStore';
+import { useProgressionStore } from '../../store/progressionStore';
 import { ITEM_MAP } from '../game/itemCatalog';
 import { requestGamePointerLock } from './pointerLockHelper';
 
@@ -32,6 +33,7 @@ export function InspectionPanel() {
   const patience = useSurvivalStore((s) => s.patience);
   const throwsCount = useSurvivalStore((s) => s.throwsCount);
   const bumpsCount = useSurvivalStore((s) => s.bumpsCount);
+  const lastRank = useProgressionStore((s) => s.lastRank);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -100,7 +102,14 @@ export function InspectionPanel() {
                 {isNewBest ? 'NEW PB!' : 'FOUND!'}
               </span>
             </div>
-            <h2 className="sheet-title">20/20 AGAIN.</h2>
+            <div className="win-title-row">
+              <h2 className="sheet-title">20/20 AGAIN.</h2>
+              {lastRank && (
+                <span className={`rank-stamp rank-stamp--${lastRank.toLowerCase()}`}>
+                  {lastRank}
+                </span>
+              )}
+            </div>
             <p className="sheet-sub">
               {bestTime !== undefined && !isNewBest
                 ? `Best for this level is ${formatElapsed(bestTime)}. Reckon you can shave it down?`

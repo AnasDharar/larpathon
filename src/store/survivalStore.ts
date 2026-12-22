@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { soundEngine } from '../components/game/soundEngine';
 import type { LevelNumber } from './gameStore';
+import { useProgressionStore } from './progressionStore';
 
 export type RunOutcome = 'active' | 'won' | 'out_of_patience';
 
@@ -109,7 +110,7 @@ export const useSurvivalStore = create<SurvivalState>((set, get) => ({
   },
 
   recordWin: (level) => {
-    const { elapsedTime, bestTimes } = get();
+    const { elapsedTime, bestTimes, patience, throwsCount, bumpsCount } = get();
     const rounded = Math.max(1, Math.round(elapsedTime));
     const prevBest = bestTimes[level];
     const isNewBest = prevBest === undefined || rounded < prevBest;
@@ -117,6 +118,7 @@ export const useSurvivalStore = create<SurvivalState>((set, get) => ({
     if (isNewBest) {
       saveBestTimes(nextBest);
     }
+    useProgressionStore.getState().recordSearchWin(level, rounded, patience, throwsCount + bumpsCount);
     set({ outcome: 'won', isSquinting: false, bestTimes: nextBest, isNewBest });
   },
 

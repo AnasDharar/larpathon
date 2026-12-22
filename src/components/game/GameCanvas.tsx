@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CAMERA_CONFIG, PLAYER_CONFIG } from './GameConfig';
 import { GameScene } from './GameScene';
+import { useGameStore } from '../../store/gameStore';
 
 /**
  * Top-level Three.js / React Three Fiber canvas wrapper.
@@ -28,6 +29,13 @@ export function GameCanvas() {
         powerPreference: 'default',
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.06,
+      }}
+      onCreated={() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            useGameStore.getState().markSceneReady();
+          });
+        });
       }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >

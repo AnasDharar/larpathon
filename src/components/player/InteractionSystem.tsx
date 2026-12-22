@@ -19,6 +19,10 @@ import {
 } from './interactionRegistry';
 import { getAllFixtures, getFixture } from './fixtureRegistry';
 import { brotherBonkSignal } from '../npc/BrotherNPC';
+import { isPlayerNearMother } from '../npc/MotherNPC';
+import { spawnImpactBurst } from '../game/ImpactParticles';
+import { useProgressionStore } from '../../store/progressionStore';
+import { triggerHandAction, triggerHitStop, triggerRecoil, triggerShake } from './cameraFeedback';
 import { playerRuntimeState } from './playerState';
 
 const INTERACT_RANGE = 1.55; // Arm's-reach pickup for items
@@ -105,12 +109,17 @@ export function InteractionSystem() {
 
     if (isThrow) {
       soundEngine.playThrow();
+      triggerHandAction('throw');
+      triggerRecoil(0.032, (Math.random() > 0.5 ? 1 : -1) * 0.015);
       const survival = useSurvivalStore.getState();
       survival.recordThrow();
-      const penalty = def.category === 'prop' ? -7 : def.category === 'decoy' ? -4 : -2;
+      const caughtByMom = isPlayerNearMother(5.6);
+      const penalty = (def.category === 'prop' ? -7 : def.category === 'decoy' ? -4 : -2) + (caughtByMom ? -6 : 0);
       survival.adjustPatience(penalty);
       useAIStore.getState().recordEvent(`threw_${def.category}`);
-      if (def.category === 'prop' && survival.outcome === 'active') {
+      if (caughtByMom && survival.outcome === 'active') {
+        survival.showCallout('MOM', 'HEY! I literally JUST saw you throw that!!');
+      } else if (def.category === 'prop' && survival.outcome === 'active') {
         void familyAIEngine.requestScenarioDirectorLine('throw_prop').then((d) => {
           if (useSurvivalStore.getState().outcome === 'active') {
             useSurvivalStore.getState().showCallout('MOM', d.line);
@@ -179,6 +188,8 @@ export function InteractionSystem() {
       inspectInputState.deltaY = 0;
 
       soundEngine.playPickup();
+      triggerHandAction('grab');
+      triggerRecoil(-0.012, 0);
       store.recordSearchedZone(entry.zone);
       store.setHeldItemId(entry.itemId);
       return;
@@ -192,14 +203,30 @@ export function InteractionSystem() {
       // Bonking your mischievous brother! (Short stun, big consequences!)
       if (fxId === 'brother_npc') {
         soundEngine.playBrotherBonk();
+        triggerHandAction('bonk');
+        triggerHitStop(0.048);
+        triggerShake(0.085, 0.28);
+        triggerRecoil(0.048, -0.04);
+        const fx = getFixture('brother_npc');
+        if (fx) {
+          fx.meshGroup.getWorldPosition(worldPosOutRef.current);
+          spawnImpactBurst(worldPosOutRef.current.x, 1.45, worldPosOutRef.current.z, '#F2CF66', 11, 2.8);
+        }
         brotherBonkSignal.pendingBonk = true;
+        useProgressionStore.getState().recordBonk();
         const survival = useSurvivalStore.getState();
         const agg = survival.escalateBrother();
-        survival.adjustPatience(-12);
+        const caughtByMom = isPlayerNearMother(6.2);
+        survival.adjustPatience(caughtByMom ? -18 : -12);
         useAIStore.getState().recordEvent(`bonked_brother_lvl_${agg}`);
 
         if (survival.outcome === 'active') {
-          if (agg === 1) {
+          if (caughtByMom) {
+            survival.showCallout(
+              'MOM',
+              'STOP hitting your brother! I am standing RIGHT here!',
+            );
+          } else if (agg === 1) {
             survival.showCallout(
               'BROTHER',
               "OW! Okay, now it's PERSONAL. Good luck finding them now!",
@@ -221,8 +248,10 @@ export function InteractionSystem() {
 
       // Urgent household task fixtures!
       if (fxId === 'bathroom_faucet' || fxId === 'stove_switch') {
+        triggerHandAction('grab');
         if (taskStore.activeTask?.targetFixtureId === fxId) {
           taskStore.completeActiveTask();
+          useProgressionStore.getState().recordTaskDone();
           useSurvivalStore.getState().adjustPatience(14);
           useSurvivalStore
             .getState()
@@ -250,6 +279,8 @@ export function InteractionSystem() {
 
       const fx = getFixture(fxId);
       const nowOpen = furniture.toggleFixture(fxId);
+      triggerHandAction('grab');
+      triggerRecoil(-0.008, 0);
       if (fxId === 'bedroom_door' && nowOpen) {
         useInteractionStore.getState().recordSearchedZone('hallway');
       } else if (fxId === 'bathroom_door' && nowOpen) {

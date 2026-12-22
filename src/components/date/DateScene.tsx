@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useDateStore } from '../../store/dateStore';
+import { useDateStore, dateRuntimeFeedback } from '../../store/dateStore';
+import { soundEngine } from '../game/soundEngine';
 
 interface Obstacle {
   lane: number; // -1, 0, +1
   z: number;
   kind: 'car_red' | 'car_blue' | 'cone';
   hit: boolean;
+  warned: boolean;
 }
 
 const LANE_WIDTH = 2.6;
@@ -32,15 +34,17 @@ export function DateScene() {
   const keysRef = useRef({ left: false, right: false });
   const handlebarRef = useRef<THREE.Group>(null);
   const roadStripesRef = useRef<THREE.Group>(null);
+  const mayaGroupRef = useRef<THREE.Group>(null);
+  const speedLinesRef = useRef<THREE.Group>(null);
   const obstacleMeshesRef = useRef<(THREE.Group | null)[]>([]);
 
   const obstaclesRef = useRef<Obstacle[]>([
-    { lane: 0, z: -26, kind: 'car_red', hit: false },
-    { lane: -1, z: -42, kind: 'cone', hit: false },
-    { lane: 1, z: -56, kind: 'car_blue', hit: false },
-    { lane: 0, z: -72, kind: 'car_red', hit: false },
-    { lane: -1, z: -88, kind: 'car_blue', hit: false },
-    { lane: 1, z: -102, kind: 'cone', hit: false },
+    { lane: 0, z: -26, kind: 'car_red', hit: false, warned: false },
+    { lane: -1, z: -42, kind: 'cone', hit: false, warned: false },
+    { lane: 1, z: -56, kind: 'car_blue', hit: false, warned: false },
+    { lane: 0, z: -72, kind: 'car_red', hit: false, warned: false },
+    { lane: -1, z: -88, kind: 'car_blue', hit: false, warned: false },
+    { lane: 1, z: -102, kind: 'cone', hit: false, warned: false },
   ]);
 
   const mats = useMemo(
@@ -78,13 +82,14 @@ export function DateScene() {
       bikeTimeRef.current = BIKE_DURATION;
       spawnTimerRef.current = 0.8;
       obstaclesRef.current = [
-        { lane: 0, z: -26, kind: 'car_red', hit: false },
-        { lane: -1, z: -40, kind: 'cone', hit: false },
-        { lane: 1, z: -54, kind: 'car_blue', hit: false },
-        { lane: 0, z: -68, kind: 'car_red', hit: false },
-        { lane: -1, z: -84, kind: 'car_blue', hit: false },
-        { lane: 1, z: -98, kind: 'cone', hit: false },
+        { lane: 0, z: -26, kind: 'car_red', hit: false, warned: false },
+        { lane: -1, z: -40, kind: 'cone', hit: false, warned: false },
+        { lane: 1, z: -54, kind: 'car_blue', hit: false, warned: false },
+        { lane: 0, z: -68, kind: 'car_red', hit: false, warned: false },
+        { lane: -1, z: -84, kind: 'car_blue', hit: false, warned: false },
+        { lane: 1, z: -98, kind: 'cone', hit: false, warned: false },
       ];
+      dateRuntimeFeedback.warningLane = null;
     }
   }, [stage]);
 
@@ -144,25 +149,41 @@ export function DateScene() {
         roadStripesRef.current.position.z = stripeOffsetRef.current;
       }
 
-      // Update oncoming cars & cones
+      // Scroll side wind streaks for strong speed sensation
+      if (speedLinesRef.current) {
+        speedLinesRef.current.position.z = (stripeOffsetRef.current * 2.2) % 6;
+      }
+
+      // Update oncoming cars & cones + pre-impact horn anticipation!
+      let closestWarnLane: number | null = null;
       obstaclesRef.current.forEach((ob, idx) => {
         ob.z += speed * dt;
         if (ob.z > 5) {
           ob.z = -92 - Math.random() * 24;
           ob.lane = Math.floor(Math.random() * 3) - 1;
           ob.hit = false;
+          ob.warned = false;
         }
         const m = obstacleMeshesRef.current[idx];
         if (m) {
           m.position.set(ob.lane * LANE_WIDTH, 0, ob.z);
         }
 
+        const obX = ob.lane * LANE_WIDTH;
+        const aligned = Math.abs(obX - steerXRef.current) < (ob.kind === 'cone' ? 0.95 : 1.45);
+        if (!ob.hit && ob.kind !== 'cone' && ob.z > -32 && ob.z < -2.5 && aligned) {
+          closestWarnLane = ob.lane;
+          if (!ob.warned && ob.z > -26) {
+            ob.warned = true;
+            soundEngine.playClockTick(true);
+          }
+        }
+
         // Collision check with player bike!
         if (!ob.hit && ob.z > 0.7 && ob.z < 2.35) {
-          const obX = ob.lane * LANE_WIDTH;
           if (Math.abs(obX - steerXRef.current) < (ob.kind === 'cone' ? 0.85 : 1.3)) {
             ob.hit = true;
-            shakeRef.current = 1.0;
+            shakeRef.current = 1.15;
             if (ob.kind === 'cone') {
               ds.hitObstacle('Bonked a traffic cone! "Sorry, pigeon attacked me!"', -8);
             } else {
@@ -171,6 +192,7 @@ export function DateScene() {
           }
         }
       });
+      dateRuntimeFeedback.warningLane = closestWarnLane;
 
       bikeTimeRef.current = Math.max(0, bikeTimeRef.current - dt);
       if (Math.ceil(bikeTimeRef.current) !== Math.ceil(ds.bikeTimeLeft)) {
@@ -182,7 +204,14 @@ export function DateScene() {
       return;
     }
 
-    // Café view (menu / eating / verdict): seated across from Maya!
+    // Café view (menu / eating / verdict): seated across from Maya with lively bounce/recoil reactions!
+    dateRuntimeFeedback.mayaBounce = Math.max(0, dateRuntimeFeedback.mayaBounce - dt * 2.4);
+    dateRuntimeFeedback.mayaShake = Math.max(0, dateRuntimeFeedback.mayaShake - dt * 2.6);
+    if (mayaGroupRef.current) {
+      mayaGroupRef.current.position.y = 0.12 + Math.sin(dateRuntimeFeedback.mayaBounce * Math.PI * 2) * 0.08 * dateRuntimeFeedback.mayaBounce;
+      mayaGroupRef.current.rotation.z = Math.sin(dateRuntimeFeedback.mayaShake * 32) * 0.14 * dateRuntimeFeedback.mayaShake;
+    }
+
     const targetZ = ds.leaningCloser ? 1.05 : 1.82;
     const targetY = ds.leaningCloser ? 1.32 : 1.48;
     camera.position.lerp(new THREE.Vector3(0, targetY, targetZ), dt * 6);
@@ -210,6 +239,18 @@ export function DateScene() {
             <boxGeometry args={[8, 0.1, 130]} />
           </mesh>
         ))}
+
+        {/* Side speed wind lines */}
+        <group ref={speedLinesRef}>
+          {Array.from({ length: 10 }).map((_, i) =>
+            [-4.8, 4.8].map((sx) => (
+              <mesh key={`${i}-${sx}`} position={[sx, 0.8 + (i % 3) * 0.65, -i * 6 + 4]}>
+                <boxGeometry args={[0.04, 0.04, 2.2]} />
+                <meshBasicMaterial color="#FFF9EE" transparent opacity={0.55} />
+              </mesh>
+            )),
+          )}
+        </group>
 
         {/* Scrolling lane stripes */}
         <group ref={roadStripesRef}>
@@ -326,7 +367,7 @@ export function DateScene() {
       </mesh>
 
       {/* Maya seated across from the player! */}
-      <group position={[0, 0.12, -0.92]}>
+      <group ref={mayaGroupRef} position={[0, 0.12, -0.92]}>
         <mesh position={[0, 0.88, 0]} material={mats.sweater} castShadow>
           <boxGeometry args={[0.48, 0.56, 0.3]} />
         </mesh>

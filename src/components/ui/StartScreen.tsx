@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useGameStore, type LevelNumber } from '../../store/gameStore';
 import { useInteractionStore } from '../../store/interactionStore';
 import { useSurvivalStore } from '../../store/survivalStore';
+import { BADGE_CATALOG, useProgressionStore } from '../../store/progressionStore';
 import { STORY_BEATS, useCutsceneStore } from '../../store/cutsceneStore';
 import { requestGamePointerLock } from './pointerLockHelper';
 
@@ -30,8 +31,11 @@ export function StartScreen() {
   const pointerLockHint = useGameStore((s) => s.pointerLockHint);
   const reshuffleScenario = useInteractionStore((s) => s.reshuffleScenario);
   const bestTimes = useSurvivalStore((s) => s.bestTimes);
+  const bestRanks = useProgressionStore((s) => s.bestRanks);
+  const unlockedBadges = useProgressionStore((s) => s.unlockedBadges);
   const activeCutscene = useCutsceneStore((s) => s.activeCutscene);
   const [focusPeek, setFocusPeek] = useState(false);
+  const [showBadges, setShowBadges] = useState(false);
 
   if (gamePhase !== 'start' || activeCutscene) return null;
 
@@ -91,6 +95,7 @@ export function StartScreen() {
           <div className="rx-list" role="group" aria-label="Select Level">
             {LEVEL_CARDS.map((item) => {
               const best = formatBest(bestTimes[item.level]);
+              const rank = bestRanks[item.level];
               const active = currentLevel === item.level;
               return (
                 <button
@@ -104,11 +109,14 @@ export function StartScreen() {
                     <strong>{item.title}</strong>
                     <small>{item.note}</small>
                   </span>
-                  {best ? (
-                    <span className="rx-best">PB {best}</span>
-                  ) : (
-                    <span className="rx-lv">LV{item.level}</span>
-                  )}
+                  <span className="rx-meta-badges">
+                    {rank && <span className={`rx-rank rx-rank--${rank.toLowerCase()}`}>{rank}</span>}
+                    {best ? (
+                      <span className="rx-best">PB {best}</span>
+                    ) : (
+                      <span className="rx-lv">LV{item.level}</span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -126,6 +134,29 @@ export function StartScreen() {
             <span>START EXPLORING</span>
             <span className="cta-arrow" aria-hidden="true">→</span>
           </button>
+
+          <button
+            type="button"
+            className="badge-drawer-toggle"
+            onClick={() => setShowBadges((v) => !v)}
+          >
+            <span>★ ACHIEVEMENTS</span>
+            <strong>{unlockedBadges.length} / {BADGE_CATALOG.length}</strong>
+          </button>
+
+          {showBadges && (
+            <div className="badge-drawer" role="region" aria-label="Achievements">
+              {BADGE_CATALOG.map((b) => {
+                const got = unlockedBadges.includes(b.id);
+                return (
+                  <div key={b.id} className={`badge-chip ${got ? 'badge-chip--got' : ''}`}>
+                    <strong>{got ? '★ ' : '○ '}{b.title}</strong>
+                    <small>{b.note}</small>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {pointerLockHint && <p className="hint-warn">{pointerLockHint}</p>}
         </section>

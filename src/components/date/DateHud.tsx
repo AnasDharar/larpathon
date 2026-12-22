@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MENU_ROUNDS, useDateStore } from '../../store/dateStore';
+import { MENU_ROUNDS, useDateStore, dateRuntimeFeedback } from '../../store/dateStore';
 import { useVisionStore } from '../../store/visionStore';
 import { useInteractionStore } from '../../store/interactionStore';
 import { useCutsceneStore } from '../../store/cutsceneStore';
@@ -21,7 +21,10 @@ export function DateHud() {
   const bitesDone = useDateStore((s) => s.bitesDone);
   const lastReaction = useDateStore((s) => s.lastReaction);
   const lastDelta = useDateStore((s) => s.lastDelta);
+  const feedbackTag = useDateStore((s) => s.feedbackTag);
+  const hitFlashId = useDateStore((s) => s.hitFlashId);
   const leaningCloser = useDateStore((s) => s.leaningCloser);
+  const [warnLane, setWarnLane] = useState<number | null>(null);
   const chooseMenuOption = useDateStore((s) => s.chooseMenuOption);
   const takeBite = useDateStore((s) => s.takeBite);
   const startDate = useDateStore((s) => s.startDate);
@@ -83,6 +86,18 @@ export function DateHud() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  useEffect(() => {
+    if (stage !== 'bike') {
+      setWarnLane(null);
+      return;
+    }
+    const id = window.setInterval(() => {
+      const next = dateRuntimeFeedback.warningLane;
+      setWarnLane((prev) => (prev === next ? prev : next));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [stage]);
+
   if (stage === 'inactive' || activeCutscene) return null;
 
   const visionLabel =
@@ -109,6 +124,9 @@ export function DateHud() {
 
   return (
     <div className="date-hud-layer">
+      {/* Brief red/amber impact edge flash on collisions, wrong orders, or sloppy bites */}
+      {hitFlashId > 0 && <div key={hitFlashId} className="date-hit-flash" aria-hidden="true" />}
+
       {/* Top flex group keeps scorecard + reaction banner neatly stacked */}
       <div className="date-top-stack">
         <div className="att-scorecard">
@@ -122,8 +140,22 @@ export function DateHud() {
           <div className="att-vision">{visionLabel}</div>
         </div>
 
+        {warnLane !== null && stage === 'bike' && (
+          <div className="bike-warn-pill" role="alert">
+            ▲ CAR AHEAD — {warnLane < 0 ? 'MOVE RIGHT →' : warnLane > 0 ? '← MOVE LEFT' : 'SWERVE!'}
+          </div>
+        )}
+
         {lastReaction && stage !== 'verdict' && (
           <div className="date-callout">
+            {feedbackTag && (
+              <span
+                key={feedbackTag.id}
+                className={`date-sticker ${feedbackTag.tone === 'good' ? 'date-sticker--good' : 'date-sticker--bad'}`}
+              >
+                {feedbackTag.text}
+              </span>
+            )}
             <span>{lastReaction}</span>
             {lastDelta !== null && <strong className="date-callout-delta">{lastDelta} ♥</strong>}
           </div>

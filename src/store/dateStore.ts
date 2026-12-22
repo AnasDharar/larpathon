@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import { soundEngine } from '../components/game/soundEngine';
 import { STORY_BEATS, useCutsceneStore } from './cutsceneStore';
+import { useProgressionStore } from './progressionStore';
+import { useVisionStore } from './visionStore';
+
+export const dateRuntimeFeedback = {
+  mayaBounce: 0,
+  mayaShake: 0,
+  warningLane: null as number | null,
+};
 
 export type DateStage = 'inactive' | 'bike' | 'menu' | 'eating' | 'verdict';
 
@@ -101,6 +109,8 @@ interface DateState {
   bitesDone: number;
   lastReaction: string | null;
   lastDelta: number | null;
+  feedbackTag: { text: string; tone: 'good' | 'bad'; id: number } | null;
+  hitFlashId: number;
   leaningCloser: boolean;
 
   setDateCountdown: (s: number) => void;
@@ -117,6 +127,8 @@ interface DateState {
 
 export const DATE_COUNTDOWN_SECONDS = 120; // 2:00!
 
+let nextFeedbackId = 1;
+
 export const useDateStore = create<DateState>((set, get) => ({
   stage: 'inactive',
   dateCountdown: DATE_COUNTDOWN_SECONDS,
@@ -127,6 +139,8 @@ export const useDateStore = create<DateState>((set, get) => ({
   bitesDone: 0,
   lastReaction: null,
   lastDelta: null,
+  feedbackTag: null,
+  hitFlashId: 0,
   leaningCloser: false,
 
   setDateCountdown: (s) => set({ dateCountdown: Math.max(0, s) }),
@@ -145,6 +159,7 @@ export const useDateStore = create<DateState>((set, get) => ({
       bitesDone: 0,
       lastReaction: 'Steer with A/D (or ←/→)! Don’t hit cars on the way to Brew & Bloom!',
       lastDelta: null,
+      feedbackTag: null,
       leaningCloser: false,
     });
     // Play Storymode departure cutscene (getting on bike!) before the ride starts!
@@ -171,6 +186,9 @@ export const useDateStore = create<DateState>((set, get) => ({
       soundEngine.playHornHonk();
       const next = Math.max(0, state.attachment + penalty);
       if (next <= 0) {
+        useProgressionStore
+          .getState()
+          .recordDateResult(0, useVisionStore.getState().equippedId);
         window.setTimeout(() => {
           if (useDateStore.getState().stage !== 'verdict') return;
           useCutsceneStore
@@ -183,6 +201,8 @@ export const useDateStore = create<DateState>((set, get) => ({
         bikeBumps: state.bikeBumps + 1,
         lastReaction: reason,
         lastDelta: penalty,
+        feedbackTag: { text: penalty <= -12 ? 'CRASH!' : 'BONK!', tone: 'bad', id: nextFeedbackId++ },
+        hitFlashId: state.hitFlashId + 1,
         stage: next <= 0 ? 'verdict' : 'bike',
       };
     }),
@@ -212,11 +232,23 @@ export const useDateStore = create<DateState>((set, get) => ({
   chooseMenuOption: (opt) =>
     set((state) => {
       if (state.stage !== 'menu') return state;
-      if (opt.isCorrect) soundEngine.playEquip(true);
-      else soundEngine.playDecoyBonk();
+      if (opt.isCorrect) {
+        soundEngine.playEquip(true);
+        dateRuntimeFeedback.mayaBounce = 1.0;
+      } else {
+        soundEngine.playDecoyBonk();
+        dateRuntimeFeedback.mayaShake = 1.0;
+      }
 
       const nextAtt = Math.max(0, state.attachment + opt.penalty);
+      const tag = opt.isCorrect
+        ? { text: 'NAILED IT!', tone: 'good' as const, id: nextFeedbackId++ }
+        : { text: 'YUCK!!', tone: 'bad' as const, id: nextFeedbackId++ };
+
       if (nextAtt <= 0) {
+        useProgressionStore
+          .getState()
+          .recordDateResult(0, useVisionStore.getState().equippedId);
         window.setTimeout(() => {
           if (useDateStore.getState().stage !== 'verdict') return;
           useCutsceneStore
@@ -227,6 +259,8 @@ export const useDateStore = create<DateState>((set, get) => ({
           attachment: 0,
           lastReaction: opt.mayaReply,
           lastDelta: opt.penalty,
+          feedbackTag: tag,
+          hitFlashId: state.hitFlashId + 1,
           stage: 'verdict',
         };
       }
@@ -237,6 +271,8 @@ export const useDateStore = create<DateState>((set, get) => ({
           attachment: nextAtt,
           lastReaction: `${opt.mayaReply} Now eat carefully without poking your eye!`,
           lastDelta: opt.penalty || null,
+          feedbackTag: tag,
+          hitFlashId: opt.isCorrect ? state.hitFlashId : state.hitFlashId + 1,
           stage: 'eating',
           bitesDone: 0,
         };
@@ -247,6 +283,8 @@ export const useDateStore = create<DateState>((set, get) => ({
         menuRound: nextRound,
         lastReaction: opt.mayaReply,
         lastDelta: opt.penalty || null,
+        feedbackTag: tag,
+        hitFlashId: opt.isCorrect ? state.hitFlashId : state.hitFlashId + 1,
       };
     }),
 
@@ -255,17 +293,26 @@ export const useDateStore = create<DateState>((set, get) => ({
       if (state.stage !== 'eating') return state;
       let penalty = 0;
       let reaction = 'Clean bite! Suave and totally under control.';
+      let tagText = 'PERFECT!';
+      let tagTone: 'good' | 'bad' = 'good';
 
       if (quality === 'perfect') {
         soundEngine.playEquip(false);
+        dateRuntimeFeedback.mayaBounce = 0.85;
       } else if (quality === 'sloppy') {
         soundEngine.playDrop();
         penalty = -12;
         reaction = 'You flicked sauce onto your chin. "Need a napkin… or five?"';
+        tagText = 'MESSY!';
+        tagTone = 'bad';
+        dateRuntimeFeedback.mayaShake = 0.65;
       } else {
         soundEngine.playBrotherBonk();
         penalty = -22;
         reaction = 'You poked your nose with the fork and tipped your water! "OH NO!"';
+        tagText = 'OUCH!!';
+        tagTone = 'bad';
+        dateRuntimeFeedback.mayaShake = 1.0;
       }
 
       const nextAtt = Math.max(0, state.attachment + penalty);
@@ -273,6 +320,9 @@ export const useDateStore = create<DateState>((set, get) => ({
       const done = nextAtt <= 0 || nextBites >= 3;
 
       if (done) {
+        useProgressionStore
+          .getState()
+          .recordDateResult(nextAtt, useVisionStore.getState().equippedId);
         const tier: 'good' | 'mid' | 'bad' =
           nextAtt >= 80 ? 'good' : nextAtt >= 45 ? 'mid' : 'bad';
         window.setTimeout(() => {
@@ -288,6 +338,8 @@ export const useDateStore = create<DateState>((set, get) => ({
         bitesDone: nextBites,
         lastReaction: reaction,
         lastDelta: penalty || null,
+        feedbackTag: { text: tagText, tone: tagTone, id: nextFeedbackId++ },
+        hitFlashId: quality === 'perfect' ? state.hitFlashId : state.hitFlashId + 1,
         stage: done ? 'verdict' : 'eating',
       };
     }),

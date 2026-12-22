@@ -6,6 +6,7 @@ import { useInteractionStore } from '../../store/interactionStore';
 import { usePhoneStore } from '../../store/phoneStore';
 import { useDateStore } from '../../store/dateStore';
 import { playerRuntimeState } from './playerState';
+import { cameraFeedback } from './cameraFeedback';
 import { SmartphoneMesh } from './SmartphoneMesh';
 
 const REST_POS = new THREE.Vector3(0.32, -0.34, -0.48);
@@ -97,20 +98,44 @@ export function FirstPersonHand() {
     const bobY = Math.sin(t * bobFreq) * bobAmp;
 
     let targetPos = REST_POS;
+    let actionX = 0;
+    let actionY = 0;
+    let actionZ = 0;
+    let actionPitch = 0;
+
+    if (cameraFeedback.handAction && cameraFeedback.handActionTimer > 0) {
+      const p = 1 - cameraFeedback.handActionTimer / cameraFeedback.handActionDuration;
+      const swing = Math.sin(p * Math.PI);
+      if (cameraFeedback.handAction === 'grab') {
+        actionZ = -0.16 * swing;
+        actionY = 0.05 * swing;
+        actionPitch = -0.35 * swing;
+      } else if (cameraFeedback.handAction === 'throw') {
+        actionZ = p < 0.35 ? 0.12 * (p / 0.35) : -0.28 * swing;
+        actionY = 0.08 * swing;
+        actionPitch = p < 0.35 ? 0.38 : -0.65 * swing;
+      } else if (cameraFeedback.handAction === 'bonk') {
+        actionX = -0.1 * swing;
+        actionZ = -0.26 * swing;
+        actionY = 0.06 * swing;
+        actionPitch = -0.8 * swing;
+      }
+    }
+
     if (phone.isOut) {
       targetPos = phone.isClose ? PHONE_CLOSE_POS : PHONE_CARRY_POS;
       tmpEulerRef.current.set(phone.isClose ? 0.0 : 0.25, phone.isClose ? 0.0 : -0.18, 0);
     } else if (interaction.heldItemId) {
       targetPos = isInspectingItem ? new THREE.Vector3(0.16, -0.34, -0.45) : HOLD_POS;
-      tmpEulerRef.current.set(0.32, -0.25, 0.15);
+      tmpEulerRef.current.set(0.32 + actionPitch, -0.25, 0.15);
     } else {
-      tmpEulerRef.current.set(0.42, -0.22, 0.18);
+      tmpEulerRef.current.set(0.42 + actionPitch, -0.22, 0.18);
     }
 
-    const alpha = 1 - Math.exp(-13 * dt);
-    localPosRef.current.x += (targetPos.x + bobX - localPosRef.current.x) * alpha;
-    localPosRef.current.y += (targetPos.y + bobY - localPosRef.current.y) * alpha;
-    localPosRef.current.z += (targetPos.z - localPosRef.current.z) * alpha;
+    const alpha = 1 - Math.exp(-15 * dt);
+    localPosRef.current.x += (targetPos.x + bobX + actionX - localPosRef.current.x) * alpha;
+    localPosRef.current.y += (targetPos.y + bobY + actionY - localPosRef.current.y) * alpha;
+    localPosRef.current.z += (targetPos.z + actionZ - localPosRef.current.z) * alpha;
 
     targetQuatRef.current.setFromEuler(tmpEulerRef.current);
     localQuatRef.current.slerp(targetQuatRef.current, alpha);

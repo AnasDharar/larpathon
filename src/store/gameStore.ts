@@ -9,10 +9,12 @@ interface GameState {
   pointerLocked: boolean;
   pointerLockHint: string | null;
   showCeiling: boolean;
+  sceneReady: boolean;
   canvasElement: HTMLCanvasElement | null;
 
   setLevel: (level: LevelNumber) => void;
   setCanvasElement: (el: HTMLCanvasElement | null) => void;
+  markSceneReady: () => void;
   setPointerLocked: (locked: boolean) => void;
   setPointerLockHint: (hint: string | null) => void;
   enterPlaying: () => void;
@@ -28,10 +30,12 @@ export const useGameStore = create<GameState>((set) => ({
   pointerLocked: false,
   pointerLockHint: null,
   showCeiling: true,
+  sceneReady: false,
   canvasElement: null,
 
   setLevel: (level) => set({ currentLevel: level }),
   setCanvasElement: (el) => set({ canvasElement: el }),
+  markSceneReady: () => set({ sceneReady: true }),
   setPointerLocked: (locked) =>
     set((state) => ({
       pointerLocked: locked,
